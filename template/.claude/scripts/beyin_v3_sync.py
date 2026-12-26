@@ -1087,9 +1087,12 @@ def _check_task_text_fields(fields, *, require_owner=False):
         owner = fields.get('owner')
         if not isinstance(owner, str) or not owner.strip():
             raise ValueError('explicit task owner required')
-    for field in ('title', 'project', 'next_action', 'updated_at', 'created_at'):
+    for field in ('title', 'project', 'next_action', 'updated_at', 'created_at', 'contact', 'contact_ref'):
         if field in fields and not isinstance(fields[field], str):
             raise ValueError('task metadata text fields must be strings: ' + field)
+    if 'contact_ref' in fields:
+        from beyin_v3_sira import check_ref
+        check_ref(fields['contact_ref'])
 
 
 def _check_task_dates(fields):
@@ -1125,6 +1128,25 @@ def _date_completion(metadata, old_status):
     elif not was_completed and not any(isinstance(metadata.get(key), str) and metadata[key].strip()
                                        for key in _TASK_DATE_KEYS):
         metadata['completed_at'] = datetime.now(timezone.utc).astimezone().strftime('%Y-%m-%d')
+
+
+def _date_waiting(metadata, old, written):
+    """Keep `waiting_since`, the day a task began to wait for somebody else, in step with its status.
+
+    A wait begun by hand gets the day its list row showed, before this write renews `updated_at`. `written`:
+    this write sets the status; `waiting` then also marks every contact until now as seen (`contact_seen_at`).
+    """
+    from beyin_v3_sira import WAITING_STATUSES, turn
+    if _status_word(metadata) not in WAITING_STATUSES:
+        metadata.pop('waiting_since', None)
+        metadata.pop('contact_seen_at', None)
+        return
+    now = datetime.now(timezone.utc).astimezone()
+    row = turn(old) if _status_word(old) in WAITING_STATUSES else {'since': None, 'since_from': None}
+    if row['since_from'] != 'waiting_since' and (row['since'] or written):
+        metadata['waiting_since'] = row['since'] or now.strftime('%Y-%m-%d')
+    if written and (metadata.get('contact_ref') or metadata.get('last_contact_at')):
+        metadata['contact_seen_at'] = now.isoformat()
 
 
 def _check_stored_receipt_refs(refs):
@@ -2053,6 +2075,10 @@ class SyncEngine:
                             self.discovered_receipt_views[relative] = _hash(raw)
                         continue
                     record = dict(metadata, source=relative, text=body)
+                    # An address serves temas alone, which reads it from the note: kept out of
+                    # the index, no context, hook, report or history can show it.
+                    for field in [field for field in record if field.casefold() == 'contact_ref']:
+                        del record[field]
                     record.setdefault('id', 'md-' + _hash(relative)[:24])
                     if record.get('kind') is None:
                         record['kind'] = 'note'
@@ -2884,8 +2910,9 @@ class SyncEngine:
             message += f'; the file still says {written} because it was edited by hand'
         return message + '. Reread the task, then use the current revision as expected_revision'
 
-    def update_task(self, id, expected_revision, changes):
-        allowed = {'title', 'status', 'project', 'visibility', 'facts', 'next_action', 'owner', 'priority', 'due_at', 'updated_at', 'supersedes', 'completion_contract', 'completion_criterion', 'evidence_refs'}
+    def update_task(self, id, expected_revision, changes, *, contact=False):
+        """contact=True is temas: it writes only when somebody last made contact, and the task does not count as updated."""
+        allowed = {'last_contact_at', 'last_contact_from'} if contact else {'title', 'status', 'project', 'visibility', 'facts', 'next_action', 'owner', 'priority', 'due_at', 'updated_at', 'supersedes', 'completion_contract', 'completion_criterion', 'evidence_refs', 'contact', 'contact_ref'}
         if not isinstance(changes, dict) or set(changes) - allowed:
             raise self._unsupported_fields('unsupported task metadata changes',
                                            set(changes) - allowed if isinstance(changes, dict) else ())
@@ -2899,9 +2926,9 @@ class SyncEngine:
             if field in changes and changes[field] is None:
                 raise ValueError(field + ' must be a string')
         _check_task_dates(changes)
-        # A null next_action clears it, as a null due_at does: a finished task has no next step.
+        # A null next_action or contact clears it, as a null due_at does: a finished task has no next step.
         _check_task_text_fields({key: value for key, value in changes.items()
-                                 if key != 'next_action' or value is not None})
+                                 if key not in ('next_action', 'contact', 'contact_ref') or value is not None})
         changes, redacted = self._protect_metadata(changes)
         with self.store._connect() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -2929,6 +2956,7 @@ class SyncEngine:
             if metadata.get('id', record['id']) != id or type(revision) is not int or revision > expected_revision:
                 raise RevisionConflict('source revision conflict')
             before = {field: metadata.get(field) for field in ('status', 'completion_contract', 'completion_criterion', 'evidence_refs')}
+            old = dict(metadata)
             # Evidence is judged when it is linked: every ref when this update closes a strict task
             # (or opts a closed one in), only added refs on a strict task that was already done.
             # Refs a closed task already had stay accepted, so no upgrade invalidates its completion.
@@ -2938,7 +2966,7 @@ class SyncEngine:
             metadata.update(changes)
             # Triage and recency read this stamp, so a task that carries it must not keep its creation
             # day. A task without the key (hand-written, or dated by an Obsidian alias) gets none.
-            if 'updated_at' in metadata and 'updated_at' not in changes:
+            if 'updated_at' in metadata and 'updated_at' not in changes and not contact:
                 today = datetime.now(timezone.utc).astimezone().strftime('%Y-%m-%d')
                 try:
                     # A timestamp of today says more than the day, and recency would rank the bare day below it.
@@ -2951,6 +2979,8 @@ class SyncEngine:
             metadata['revision'] = expected_revision + 1
             if 'status' in changes:
                 _date_completion(metadata, before['status'])
+            if not contact:
+                _date_waiting(metadata, old, 'status' in changes)
             # The criterion is judged as it stood before completion, so neither it nor the
             # opt-in can arrive with the closing update. Compared exactly, as stored.
             if (metadata.get('completion_contract') == 'strict' and metadata.get('status') == 'done'
@@ -2962,7 +2992,8 @@ class SyncEngine:
                     raise ValueError('completion_criterion cannot change in the update that marks a strict task done; '
                                      'omit it or pass the stored value, or change it in a separate update first')
             # A task that never opted in keeps unrelated updates, even with a same-named legacy field.
-            if metadata.get('completion_contract') is not None or COMPLETION_FIELDS & set(changes):
+            # A contact says nothing about completion.
+            if not contact and (metadata.get('completion_contract') is not None or COMPLETION_FIELDS & set(changes)):
                 issue = self._completion_issue(dict(metadata, id=id), record['source'], linked)
                 if issue:
                     raise ValueError(issue)
@@ -3288,7 +3319,7 @@ class SyncEngine:
             raise ValueError('text must be body only; put frontmatter fields in metadata')
         _refuse_configuration_source(source)
         self._refuse_excluded(source)
-        allowed = {'id', 'title', 'kind', 'revision', 'status', 'owner', 'project', 'project_id', 'visibility', 'facts', 'next_action', 'priority', 'due_at', 'updated_at', 'created_at', 'completion_contract', 'completion_criterion', 'evidence_refs'}
+        allowed = {'id', 'title', 'kind', 'revision', 'status', 'owner', 'project', 'project_id', 'visibility', 'facts', 'next_action', 'priority', 'due_at', 'updated_at', 'created_at', 'completion_contract', 'completion_criterion', 'evidence_refs', 'contact', 'contact_ref'}
         if set(metadata) - allowed:
             raise self._unsupported_fields('unsupported task metadata', set(metadata) - allowed)
         metadata = dict(metadata)
@@ -3319,6 +3350,10 @@ class SyncEngine:
         metadata.update(kind='task', revision=1)
         if metadata['status'] == 'done' and metadata['created_at'][:10] == now_date:
             metadata['completed_at'] = now_date  # an older created_at does not say when it was finished
+        if metadata['status'] == 'waiting':
+            metadata['waiting_since'] = metadata['created_at'][:10]  # it has waited from its first day
+            if metadata.get('contact_ref') and metadata['waiting_since'] == now_date:
+                metadata['contact_seen_at'] = datetime.now(timezone.utc).astimezone().isoformat()
         issue = self._completion_issue(metadata, source, linked=set())
         if issue:
             raise ValueError(issue)
@@ -3342,7 +3377,7 @@ class SyncEngine:
         if not row:
             raise RevisionConflict('created task missing from projection')
         record = json.loads(row[0])
-        if any(record.get(key) != value for key, value in metadata.items()) or record['source_sha256'] != _hash(intended) or path.read_bytes() != intended.encode('utf-8'):
+        if any(record.get(key) != value for key, value in metadata.items() if key != 'contact_ref') or record['source_sha256'] != _hash(intended) or path.read_bytes() != intended.encode('utf-8'):
             raise RevisionConflict('created task metadata or source readback mismatch')
         self._record_redactions(redacted)
         return dict(record, redacted=redacted, secrets_redacted=redacted, **self._created_report(result, source))

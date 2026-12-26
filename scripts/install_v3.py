@@ -116,6 +116,7 @@ RELEASED_AGENTS_BLOCKS = frozenset((
     "3d8ee30630fc32f28e496d1ce07ba632c251bc90ac93b53a7f4100f55cf0724d",  # v3.20.0
     "a548c7ae817f2bfd80b4a14ffa65d9f11c58af648e592a7eb86eeba362db4887",  # v3.21.0-v3.36.0
     "2fa6c34239afe896c5aaf5ba15b790fd0c8e3dad2c6182f59a3fe9f877c8b39f",  # v3.37.0
+    "87e7885aa0c09a5bfdc48c1267ba3760e9a49e2d88d2eaaa2d48e3e7d0d31989",  # v3.39.0
 ))
 # template/.claude/skills/beyin-doktor/SKILL.md: shipped in the tree but never written by the
 # planner, so an upgraded vault can still hold it at the .claude path.
@@ -2161,6 +2162,8 @@ Bu kasada oturum devrini ve kimliği kullanıcının kendi düzenine bırak. Ski
 <!-- Kendi kurallarını bu bloğa değil, aşağıdaki beyin-v3:end satırının altına yaz: blok her güncellemede yenilenir. -->
 
 {memory}
+
+**Sıra kimde:** Kullanıcı birinden cevap, teslim ya da karar beklediğini söylerse sormadan `task-create` ile görev aç: `status` `waiting`, `contact` beklenen kişi ya da kurum, `next_action` ne konuşulduğu ve ne beklendiği, `owner` kullanıcı. Kendisi birine söz verdiyse görev `active` olur. Kişi ya da kurum yoksa (hava, yükleme çubuğu) görev açma. Önce `python3 beyin.py sira` çalıştır: aynı iş açıksa yenisini açma, `task-update` ile güncelle. Cevap gelince `active`, iş bitince `done`, kullanıcı vazgeçince `cancelled` yap. "Kimi bekliyorum?" sorusunu da `sira` ile cevapla. İstemcinin kendi hafızasına değil kasaya yaz; komut başarılı dönmeden "not ettim" deme.
 
 İlk mesajın konusu belirsizse istemcinin zaten gösterdiği sohbet bölümünün adını bir ipucu olarak kullan. Arama kapsamını, işlem hedefini ve yetkisini kullanıcının isteğinden belirle. Hedef hala belirsizse sor.
 

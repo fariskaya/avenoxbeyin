@@ -662,6 +662,9 @@ def _task_reflects(engine, payload):
         return False
     record = json.loads(row[0])
     changes = _stored_task_fields(engine, payload.get('changes'))
+    if changes and 'contact_ref' in changes:  # only the note holds it
+        from beyin_v3_sync import parse
+        record['contact_ref'] = parse(engine._path(record['source'], existing=True).read_bytes().decode('utf-8'))[0].get('contact_ref')
     return (changes is not None and record.get('kind') == 'task' and type(record.get('revision')) is int and
             record['revision'] > payload['expected_revision'] and
             all(record.get(key) == value for key, value in changes.items()))

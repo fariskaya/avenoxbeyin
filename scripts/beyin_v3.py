@@ -2689,6 +2689,7 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
     triage = sub.add_parser("triage", help="Vault digestion report: inbox items, stale tasks/threads, and weekly knowledge summary")
     triage.add_argument("--stale-days", type=int, default=14, help="Age threshold for open tasks and Threads ISO date mentions (default: 14)")
     triage.add_argument("--digest-days", type=int, default=7, help="Days to look back for knowledge notes and outcomes (default: 7)")
+    sub.add_parser("sira", help="Open tasks by who has the next move: mine and theirs, with the days waited")
     audit_parser = sub.add_parser("audit", help="Advisory memory auditor: detect near-duplicates, staleness, and contradictions")
     audit_parser.add_argument("target", nargs="?", default=None, help="Specific markdown note to audit against vault memory (optional)")
     audit_parser.add_argument("--threshold", type=float, default=0.60, help="Lexical overlap threshold 0.0..1.0 (default: 0.60)")
@@ -2923,6 +2924,8 @@ def parser(note_namespace=None, is_json=False, embedded=True, typed=()):
     receipt.add_argument("--session", help="Optional session identifier")
     update = sub.add_parser("task-update", help="Update task with expected revision")
     update.add_argument("--file", default="-", help="JSON {id, expected_revision, changes}")
+    contact = sub.add_parser("temas", help="Mark the open tasks of one address as contacted; carries no message text")
+    contact.add_argument("--file", default="-", help='JSON {ref, from: them|me, at, event_id}; - for stdin')
     history = sub.add_parser("history", help="Read ordered revision snapshots for a record")
     history.add_argument("record_id")
     for report in (recap, history, journey):
@@ -3215,13 +3218,14 @@ def main(argv=None, return_result=False, outside_check=True):
         sync = None
         if args.command in ("recap", "history", "journey", "sync", "recover-views", "receipt", "task-update", "note-create",
                             "note-edit", "homepage-create", "task-create", "context", "jev-review", "jev-answer",
-                            "jev-memory", "checkpoint", "observation"):  # these open the index before the rest does below
+                            "jev-memory", "checkpoint", "observation", "sira", "temas"):  # these open the index before the rest does below
             refuse_unscanned_copy(state, vault)
         if args.command in ("recap", "history", "journey"):
             # A busy index must never bypass the source refresh, even for read-only reports.
             sync = load_sync()(vault, state, busy_timeout=0 if args.no_wait else None)
         elif ((args.command in ("sync", "recover-views", "receipt", "task-update", "note-create", "note-edit",
-                                "homepage-create", "task-create", "context", "jev-review", "jev-answer", "jev-memory")
+                                "homepage-create", "task-create", "context", "jev-review", "jev-answer", "jev-memory",
+                                "sira", "temas")
                and not read_only_context) or (args.command == "observation" and args.action in ("approve", "reject"))):
             try:
                 sync = load_sync()(vault, state)
@@ -3322,7 +3326,7 @@ def main(argv=None, return_result=False, outside_check=True):
             _ensure_scripts_path()
             import beyin_v3_ingest_server
             utf8_output()
-            beyin_v3_ingest_server.run_server(vault, host=args.host, port=args.port, token=args.token)
+            beyin_v3_ingest_server.run_server(vault, host=args.host, port=args.port, token=args.token, state=state)
             return 0
         elif args.command == "init":
             result = {"initialized": True, "state": str(state), "network": False,
@@ -4689,6 +4693,13 @@ def main(argv=None, return_result=False, outside_check=True):
                 review = {'status': 'unavailable', 'error': type(exc).__name__}
             result = triage_module.triage(vault, state=state, stale_days=args.stale_days,
                                           digest_days=args.digest_days, review=review)
+        elif args.command == "sira":
+            from beyin_v3_sira import sira
+            sync.sync()
+            result = sira(store)
+        elif args.command == "temas":
+            from beyin_v3_sira import temas
+            result = temas(sync, request_json(args.file))
         elif args.command == "audit":
             _ensure_scripts_path()
             import beyin_v3_audit as audit_module
@@ -5235,6 +5246,8 @@ def main(argv=None, return_result=False, outside_check=True):
                 and result.get("status") in ("conflict", "dirty_worktree", "busy", "push_rejected", "push_timeout",
                                          "sync_degraded", "unsafe_incoming")):
             exit_code = 2
+        if args.command == "temas" and result["status"] == "refused":
+            exit_code = 3  # final, unlike 1: sending the event again changes nothing
         if return_result:
             return result, exit_code
         if args.command == "recap" and args.human and not args.json and isinstance(result.get("daily_summary"), dict):

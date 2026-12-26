@@ -248,8 +248,9 @@ JSON
   içerir, en çok 100 karakterdir. Durumlar: `inbox`, `active`, `waiting`, `blocked`, `done`, `cancelled`.
   Silinen görevin `id` değeri yeniden kullanılamaz.
 - `task-update` yalnız şu alanları değiştirir: `title`, `status`, `project`, `visibility`, `facts`, `next_action`, `owner`,
-  `priority`, `due_at`, `updated_at`, `supersedes`, `completion_contract`, `completion_criterion`, `evidence_refs`. Görevin
-  metnini düzenleyicide değiştir. `"next_action": null` ve `"due_at": null` alanı boşaltır.
+  `priority`, `due_at`, `updated_at`, `supersedes`, `completion_contract`, `completion_criterion`, `evidence_refs`,
+  `contact`, `contact_ref`. Görevin metnini düzenleyicide değiştir. `next_action`, `due_at`, `contact` ve `contact_ref`
+  için `null` alanı boşaltır.
 - Her güncelleme `revision` değerini bir artırır; elle yapılan düzenleme de `sync` sonrası artırır. `revision conflict`
   alırsan numarayı tahmin etme: `context` ile görevi yeniden oku ve oradaki `revision` değerini kullan. Özel görev
   `context` ile gelmez; dosyasını aç.
@@ -262,6 +263,50 @@ JSON
 - Elle yazdığın son tarih `2026-12-31`, `2026/12/31`, `31.12.2026`, `31/12/2026` ya da `31-12-2026` olabilir. Okunamayan
   tarihi `sync` ve `recap --human` söyler; o görevin günü hiç gelmez. Komutlar yalnız `2026-12-31` biçimini alır.
 - Beyin, metne bakarak bir görevi tamamlandı saymaz.
+
+### Sıra kimde
+
+Başka birini ilgilendiren görevde `active` sıranın sende, `waiting` onda olduğunu söyler. `python3 beyin.py sira` ve web
+Kokpit iki listeyi gösterir. Listeye `contact` alanı dolu açık görevler ve bütün `waiting` görevler girer.
+
+```json
+{"source": "tasks/raf.md", "text": "Üç duvar rafı.",
+ "metadata": {"id": "raf-1", "title": "Raf teklifi", "status": "waiting", "owner": "Ayşe", "contact": "Mavi Kafe",
+              "next_action": "Teklif gönderildi, ölçü onayı bekleniyor"}}
+```
+
+| Alan | Kim yazar | Anlamı |
+| --- | --- | --- |
+| `contact` | sen ya da ajan | Kişi ya da kurum adı |
+| `contact_ref` | sen ya da ajan, isteğe bağlı | `mailto:ad@ornek.com` ya da ülke koduyla `tel:+905550000000`; yalnız temas olayı kullanır |
+| `waiting_since` | Beyin | Görevin `waiting` olduğu gün; Beyin başka bir durum yazınca siler. `waiting` açılan görevde `created_at` günüdür |
+| `last_contact_at`, `last_contact_from` | temas olayı | Son temasın zamanı ve yönü (`them` ya da `me`) |
+| `contact_seen_at` | Beyin | Adresi olan göreve `waiting` yazıldığı an; ondan önceki temas, geç bildirilse de yeni sayılmaz |
+
+- Dosyada elle `waiting` yaptığın görevde `waiting_since` yoksa liste son güncelleme gününü gösterir, o da yoksa "tarihsiz" der.
+  Beyin görevi ilk güncellediğinde listenin gösterdiği günü `waiting_since` alanına yazar; tarihsiz göreve `waiting`
+  yazılınca bugünü yazar.
+- Dosyada elle `waiting` durumundan çıkarsan `waiting_since` satırını da sil. `sync` dosyana dokunmaz; satır kalırsa ve elle
+  yeniden `waiting` yaparsan bekleme eski günden sayılır.
+- `contact_ref` dizine girmez; `context`, hook, recap ve receipt çıktısında görünmez. Adresi görmek için görev dosyasını aç.
+  İstisna: [çevrimdışı kuyruğa](MULTI-MACHINE.md#çevrimdışı-mutasyon-kuyruğu-isteğe-bağlı-yalnız-bu-makine) koyduğun istek
+  adresi de taşır ve `mutation-queue --list` onu gösterir; uygulanan kaydı `--clear-applied` siler.
+- Mail ya da mesaj bağlantısı gerekmez. Bağlantı kuran bir araç yeni teması şöyle bildirir:
+
+```bash
+python3 beyin.py temas --file - <<'JSON'
+{"ref": "mailto:ad@ornek.com", "from": "them", "at": "2027-03-09T10:00:00+03:00", "event_id": "ileti-1"}
+JSON
+```
+
+Temas olayı yalnız bu dört alanı alır; metin, konu ya da ad gönderilirse reddedilir. Adresi eşleşen açık görevlerde
+`last_contact_*` alanlarını yazar; görev açmaz, durumunu değiştirmez. Yazdığı görevin `revision` değeri bir artar. Eşleşme
+yoksa hiçbir yere yazmaz. Cevap `{"status": "ok", "matched": 1}` biçimindedir. Çıkış kodu `3` ve `"status": "refused"`,
+eşleşen bir görev dosyasının (örneğin 16 MB sınırına dayandığı için) yazılamadığını söyler; öbürleri yazılmıştır, olayı
+yeniden gönderme. Çıkış kodu `1` ise ve olay geçerliyse sonra yeniden gönder.
+
+Karşı taraf, bekleme başladıktan sonra yazdıysa listede "yeni temas var" görünür; göreve yeniden `waiting` yazınca (web'de
+**Hala bekliyorum**) bir sonraki temasa kadar kalkar. Gelecek saatli olay şimdiki saatle yazılır.
 
 <a id="strict-evidence-identity-validation"></a>
 ### Sıkı tamamlama

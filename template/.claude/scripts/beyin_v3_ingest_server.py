@@ -257,6 +257,7 @@ def token_warnings(token: str | None, loopback: bool) -> list[str]:
 
 class IngestHandler(BaseHTTPRequestHandler):
     vault: Path
+    state: Path | None = None
     token: str | None = None
     auth_failures: dict | None = None
     auth_lock = threading.Lock()
@@ -393,8 +394,8 @@ class IngestHandler(BaseHTTPRequestHandler):
             self._send_json(403, {"error": "cross_origin_forbidden"})
             return
         path = self.path.split("?")[0].rstrip("/")
-        if path not in ("/ingest", "/yakala"):
-            self._send_json(404, {"error": "not_found", "message": "Endpoint must be /ingest or /yakala"})
+        if path not in ("/ingest", "/yakala") and not (path == "/temas" and self.state):
+            self._send_json(404, {"error": "not_found", "message": "Endpoint must be /ingest, /yakala or /temas"})
             return
 
         # Check authentication using constant-time comparison
@@ -477,6 +478,9 @@ class IngestHandler(BaseHTTPRequestHandler):
         else:
             data = body
 
+        if path == "/temas":
+            self._temas(data)
+            return
         if not isinstance(data, (dict, str)):
             self._send_json(400, {"error": "invalid_payload"})
             return
@@ -499,6 +503,25 @@ class IngestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "bad_request", "message": str(exc)})
         except Exception:
             self._send_json(500, {"error": "write_failed", "message": "Capture could not be saved"})
+
+    def _temas(self, event):
+        from beyin_v3_sync import RevisionConflict, SyncEngine
+        from beyin_v3_sira import check_event, temas
+        try:
+            check_event(event)
+        except ValueError as exc:
+            self._send_json(400, {"error": "bad_request", "message": str(exc)})
+            return
+        try:
+            result = temas(SyncEngine(self.vault, self.state), event)
+            # Neither a match nor a refusal is told: a private task may have this address.
+            if result["status"] == "refused":
+                sys.stderr.write("[ingest-server] a task with a new contact could not be written\n")
+            self._send_json(200, {"status": "ok"})
+        except RevisionConflict:
+            self._send_json(409, {"error": "conflict", "message": "A task changed meanwhile; send the event again"})
+        except Exception:
+            self._send_json(500, {"error": "write_failed", "message": "Contact event could not be recorded"})
 
     def log_message(self, format, *args):
         # Quiet stderr logging
@@ -852,13 +875,15 @@ class IngestServer(ThreadingHTTPServer):
         super().shutdown_request(request)
 
 
-def create_server(vault: Path, host: str = "127.0.0.1", port: int = 8484, token: str | None = None) -> ThreadingHTTPServer:
+def create_server(vault: Path, host: str = "127.0.0.1", port: int = 8484, token: str | None = None,
+                  state: Path | None = None) -> ThreadingHTTPServer:
     token = token or os.environ.get("BEYIN_INGEST_TOKEN")
 
     class BoundHandler(IngestHandler):
         pass
 
     BoundHandler.vault = Path(vault).resolve()
+    BoundHandler.state = state  # without it there is no index to match a contact event against
     BoundHandler.token = token
     loopback = host in LOOPBACK_HOSTS
     if not loopback and not token:
@@ -872,8 +897,9 @@ def create_server(vault: Path, host: str = "127.0.0.1", port: int = 8484, token:
     return IngestServer((host, port), BoundHandler)
 
 
-def run_server(vault: Path, host: str = "127.0.0.1", port: int = 8484, token: str | None = None):
-    server = create_server(vault, host=host, port=port, token=token)
+def run_server(vault: Path, host: str = "127.0.0.1", port: int = 8484, token: str | None = None,
+               state: Path | None = None):
+    server = create_server(vault, host=host, port=port, token=token, state=state)
     auth_msg = " (Bearer token aktif)" if (token or os.environ.get("BEYIN_INGEST_TOKEN")) else " (Token korumasi yok - yerel ag)"
     warnings = token_warnings(server.RequestHandlerClass.token, host in LOOPBACK_HOSTS)
     for warning in warnings:

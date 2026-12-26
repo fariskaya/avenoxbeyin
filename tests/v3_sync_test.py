@@ -3,7 +3,7 @@
 import hashlib
 import importlib.util
 import json
-from datetime import datetime
+from datetime import date, datetime
 import os
 import stat
 from pathlib import Path
@@ -990,11 +990,13 @@ class SourceSyncTest(unittest.TestCase):
                         self.engine.update_task('yaml-task', revision, {field: value})
                     self.assertEqual(source.read_bytes(), before)
         updated = self.engine.update_task('yaml-task', revision, {'status': 'waiting'})
-        expected = dict(original, status='waiting', revision=revision + 1)
+        today = date.today().isoformat()  # the day the wait began, one new line at the end
+        expected = dict(original, status='waiting', revision=revision + 1, waiting_since=today)
         rendered = source.read_bytes().decode('utf-8')
         self.assertEqual(self.module.parse(rendered), (expected, body))
         self.assertEqual(rendered, before.decode('utf-8').replace('status: active', 'status: "waiting"')
-                         .replace('revision: 1', 'revision: %d' % (revision + 1)))
+                         .replace('revision: 1', 'revision: %d' % (revision + 1))
+                         .replace('title:' + newline, 'title:%swaiting_since: "%s"%s' % (newline, today, newline)))
         for key, value in expected.items():
             self.assertEqual(updated[key], value)
         source.unlink()
@@ -1018,7 +1020,7 @@ class SourceSyncTest(unittest.TestCase):
                 for old, new in (("owner: 'ben # biz'", 'owner: "Ayşe"'), ('status: active', 'status: "waiting"'),
                                  ('project:\n', 'project: "nebula"\n'), ('kira: 5', 'kira: 6'),
                                  ('revision: 1', 'revision: %d' % (revision + 1)),
-                                 ('  yer: Ankara\n', '  yer: Ankara\n  kat: 2\ndue_at: "2027-01-15"\n')):
+                                 ('  yer: Ankara\n', '  yer: Ankara\n  kat: 2\ndue_at: "2027-01-15"\nwaiting_since: "%s"\n' % date.today().isoformat())):
                     expected = expected.replace(old, new)
                 self.assertEqual(source.read_bytes().decode('utf-8'), (bom + expected + body).replace('\n', newline))
 

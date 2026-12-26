@@ -28,7 +28,7 @@ güncellenir ya da geri alınırsa sunucu bir sonraki istekte kapanır; yeniden 
 
 | Bölüm | Kaynak | Yazma |
 | --- | --- | --- |
-| Kokpit | `doctor` özeti, açık görev sayıları, son receipt'ler | yok |
+| Kokpit | [sıra kimde](MARKDOWN.md#sıra-kimde) listeleri, `doctor` özeti, açık görev sayıları, son receipt'ler | bekleyen görevin durumu (`task-update`) |
 | Görevler | `kind: task` kayıtları, en çok 500 | yeni görev (`task-create`), durum değişikliği (`task-update`) |
 | Gözden geçir | Gelen Kutusu klasör sayıları, bayat ve tarihsiz konular/görevler, taslaklar | yok |
 | Arama | ajanların bağlam için kullandığı dizin; en çok 20 sonuç | yok |
@@ -42,8 +42,10 @@ güncellenir ya da geri alınırsa sunucu bir sonraki istekte kapanır; yeniden 
   aynıdır.
 - Görev bu arada değiştiyse güncelleme `revision conflict` ile reddedilir: Eşitle, sayfayı yenile,
   yeniden dene ([görevler](MARKDOWN.md#görevler)).
+- **Sıra onda** satırında **Cevap geldi** görevi `active` yapar, **Kapat** `done` yapar. **Hala bekliyorum** yalnız güncelleme
+  gününü yeniler ve "yeni temas var" rozetini kaldırır, bekleme günü aynı kalır.
 - Standart sütunlara uymayan durumlar **Diğer** sütununda görünür. Kokpit sayıları 500 sınırından
-  etkilenmez.
+  etkilenmez; sıra listeleri ilk 500 görevden gelir.
 - Tarihi olmayan görev ve konu bayat sayılmaz, **Tarihsiz** olarak ayrı gösterilir; ilk 20'si listelenir.
 
 ## Gizlilik

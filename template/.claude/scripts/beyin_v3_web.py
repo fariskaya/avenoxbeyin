@@ -197,8 +197,10 @@ def task_view(record):
     # `Active` sits in its column, and `acik` counts an unknown word (`todo`) as open like triage does.
     from beyin_v3 import _status_value, _status_word
     from beyin_v3_sync import TASK_STATUSES
+    from beyin_v3_sira import side, turn
     word = _status_word(record)
     priority = record.get('priority')
+    row = turn(record)
     return {
         'id': record['id'], 'baslik': _title(record),
         'durum': word if word in TASK_STATUSES else _text(_status_value(record)),
@@ -209,6 +211,8 @@ def task_view(record):
         'kaynak': record.get('source'), 'guncelleme': _text(record.get('updated_at')),
         'kati': record.get('completion_contract') == 'strict',
         'ozet': ' '.join(str(record.get('text') or '').split())[:280],
+        'sira': {'mine': 'sende', 'theirs': 'onda'}.get(side(record)), 'kisi': row['contact'], 'sonraki': row['next_action'],
+        'gun': row['days'], 'gun_bekleme': row['since_from'] == 'waiting_since', 'yeni_temas': row['new_contact'],
     }
 
 
@@ -304,6 +308,7 @@ class Core:
         eligible, stale = store._eligible('internal', records=tasks)
         from beyin_v3 import _status_word
         from beyin_v3_index import turkish_order
+        from beyin_v3_sira import WAITING_STATUSES
         order = {status: index for index, status in enumerate(self.statuses)}
         # Cut closed tasks before open ones, including open tasks with a custom status.
         eligible.sort(key=lambda r: (not _is_open_task(r), order.get(_status_word(r), len(order)),
@@ -311,6 +316,7 @@ class Core:
         open_counts = Counter(_status_word(r) for r in eligible if _is_open_task(r))
         return {'gorevler': [task_view(r) for r in eligible[:MAX_TASKS]], 'toplam': len(eligible),
                 'acik_sayilari': {'toplam': open_counts.total(), 'aktif': open_counts['active'],
+                                 'bekleyen': sum(open_counts[word] for word in WAITING_STATUSES),
                                  'engellenmis': open_counts['blocked']},
                 'kisaltildi': len(eligible) > MAX_TASKS, 'eski': stale, 'durumlar': list(self.statuses)}
 
@@ -476,9 +482,13 @@ class Core:
         ident, revision, status = data.get('id'), data.get('revizyon'), data.get('durum')
         if type(revision) is not int or status not in self.statuses:
             raise WebError(400, 'Görev, revizyon ve geçerli durum gerekli')
-        if not self.visible_task(ident):
+        task = self.visible_task(ident)
+        if not task:
             raise WebError(404, 'Görev bulunamadı ya da bu görünümde gösterilmiyor')
-        record = self.run_json('task-update', {'id': ident, 'expected_revision': revision, 'changes': {'status': status}})
+        changes = {'status': status}
+        if status == 'waiting' and not task.get('updated_at'):  # "Hala bekliyorum" on a hand-written task
+            changes['updated_at'] = time.strftime('%Y-%m-%d')
+        record = self.run_json('task-update', {'id': ident, 'expected_revision': revision, 'changes': changes})
         return {'durum': 'guncellendi', 'gorev': task_view(record)}
 
     def sync(self):

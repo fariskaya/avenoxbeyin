@@ -65,6 +65,12 @@ h2 { font-size: 15px; margin: 0 0 10px; color: var(--limon); }
 .gorev { background: var(--panel-2); border: 1px solid var(--cizgi); border-radius: 5px; padding: 8px; margin-bottom: 8px; }
 .gorev strong { display: block; overflow-wrap: anywhere; }
 .gorev select { width: 100%; margin-top: 6px; }
+.sira { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; margin-bottom: 16px; }
+.sira > div { min-width: 0; }
+.sira strong, .sira .ust-bilgi { overflow-wrap: anywhere; }
+.sira .rozet { margin-left: 8px; }
+.sira .dugmeler { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sira .dugmeler button { padding: 5px 9px; font-size: 13px; }
 form.form { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end;
   background: var(--panel); border: 1px solid var(--cizgi); border-radius: 6px; padding: 12px; margin-bottom: 16px; }
 form.form label { display: flex; flex-direction: column; gap: 4px; color: var(--soluk); font-size: 12px; }
@@ -158,6 +164,52 @@ APP_JS = r"""
     return el('div', { class: 'kart' }, el('div', { class: 'etiket', text: etiket }),
       el('div', { class: 'deger', text: deger }), rozet || null);
   }
+  function siraSatiri(g) {
+    const gun = g.gun === null ? 'tarihsiz' : g.gun_bekleme ? (g.gun ? g.gun + ' gündür bekliyor' : 'bugün beklemeye başladı')
+      : 'son güncelleme ' + (g.gun ? g.gun + ' gün önce' : 'bugün');
+    const satir = el('li', { title: g.kaynak || '' }, el('strong', { text: g.kisi || g.baslik }),
+      g.yeni_temas ? el('span', { class: 'rozet uyari', text: 'yeni temas var' }) : null,
+      el('div', { class: 'ust-bilgi', text: (g.kisi ? g.baslik + ' · ' : '') + gun }),
+      g.sonraki ? el('div', { class: 'ozet', text: g.sonraki }) : null);
+    if (g.sira !== 'onda' || SALT_OKUNUR) { return satir; }
+    const dugmeler = el('div', { class: 'dugmeler' });
+    [['Cevap geldi', 'active', 'Sıra sende'], ['Hala bekliyorum', 'waiting', 'Beklemede'], ['Kapat', 'done', 'Kapatıldı']].forEach(function (secenek) {
+      const dugme = el('button', { type: 'button', class: 'ikincil', text: secenek[0] });
+      dugme.addEventListener('click', async function () {
+        dugmeler.querySelectorAll('button').forEach(function (d) { d.disabled = true; });
+        try {
+          await api('/api/gorev/durum', { id: g.id, revizyon: g.revizyon, durum: secenek[1] });
+          bildir(secenek[2] + ': ' + g.baslik);
+        } catch (error) { bildir('Güncellenemedi: ' + error.message, true); }
+        try {
+          const veri = await api('/api/gorevler');
+          $('kokpit-acik').replaceWith(acikKarti(veri.acik_sayilari));
+          siraYaz(veri);
+        } catch (error) { bildir(error.message, true); }
+      });
+      dugmeler.append(dugme);
+    });
+    satir.append(dugmeler);
+    return satir;
+  }
+  function acikKarti(sayim) {
+    const alan = kart('Açık görev', String(sayim.toplam), el('span', { class: 'rozet',
+      text: sayim.aktif + ' aktif · ' + sayim.bekleyen + ' bekliyor · ' + sayim.engellenmis + ' engellenmiş' }));
+    alan.id = 'kokpit-acik';
+    return alan;
+  }
+  function siraYaz(veri) {
+    [['sende', 'Sırası sende olan iş yok.'], ['onda', 'Cevap beklediğin iş yok.']].forEach(function (yan) {
+      const satirlar = veri.gorevler.filter(function (g) { return g.sira === yan[0]; }).sort(function (a, b) {
+        return (b.yeni_temas - a.yeni_temas) || ((b.gun ?? -1) - (a.gun ?? -1));
+      });
+      $('sira-' + yan[0] + '-sayi').textContent = satirlar.length ? ' (' + satirlar.length + ')' : '';
+      const liste = bosalt($('sira-' + yan[0]));
+      if (!satirlar.length) { liste.append(el('li', { class: 'bos', text: yan[1] })); }
+      satirlar.forEach(function (g) { liste.append(siraSatiri(g)); });
+    });
+    $('sira-notu').textContent = veri.kisaltildi ? 'Yalnız ilk ' + veri.gorevler.length + ' görevden (toplam ' + veri.toplam + ').' : '';
+  }
   async function kokpit() {
     const alan = bosalt($('kokpit-kartlar'));
     alan.append(el('p', { class: 'bos', text: 'Yükleniyor…' }));
@@ -176,10 +228,9 @@ APP_JS = r"""
       alan.append(kart('Doktor', 'Okunamadı', el('span', { class: 'rozet kotu', text: sonuclar[0].reason.message })));
     }
     if (sonuclar[1].status === 'fulfilled') {
-      const sayim = sonuclar[1].value.acik_sayilari;
-      alan.append(kart('Açık görev', String(sayim.toplam),
-        el('span', { class: 'rozet', text: sayim.aktif + ' aktif · ' + sayim.engellenmis + ' engellenmiş' })));
-    }
+      alan.append(acikKarti(sonuclar[1].value.acik_sayilari));
+      siraYaz(sonuclar[1].value);
+    } else { $('sira-notu').textContent = sonuclar[1].reason.message; }
     const liste = bosalt($('kokpit-makbuzlar'));
     if (sonuclar[2].status === 'fulfilled') {
       const items = sonuclar[2].value.makbuzlar.slice(0, 5);
@@ -606,7 +657,12 @@ _INDEX = """<!DOCTYPE html>
   <main>
     <section id="gorunum-kokpit" class="gorunum">
       <h1>Kokpit</h1>
-      <p class="aciklama">Doktor özeti, açık görevler ve son receipt'ler. Gizli (private) ve hariç tutulan notlar bu görünüme hiç gelmez.</p>
+      <p class="aciklama">Sıranın kimde olduğu, doktor özeti ve son receipt'ler. Gizli (private) ve hariç tutulan notlar bu görünüme hiç gelmez.</p>
+      <div class="sira">
+        <div><h2>Sıra sende<span id="sira-sende-sayi"></span></h2><ul id="sira-sende" class="liste"></ul></div>
+        <div><h2>Sıra onda<span id="sira-onda-sayi"></span></h2><ul id="sira-onda" class="liste"></ul></div>
+      </div>
+      <p id="sira-notu" class="aciklama"></p>
       <div id="kokpit-kartlar" class="izgara"></div>
       <h2>Son receipt'ler</h2>
       <ul id="kokpit-makbuzlar" class="liste"></ul>

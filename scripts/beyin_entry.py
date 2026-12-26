@@ -1731,6 +1731,9 @@ def human_result(result, command, installed_version=None):
             return format_human(result)
         except Exception:
             return json.dumps(result, ensure_ascii=False, indent=2)
+    if command == 'sira':
+        from beyin_v3_sira import format_human
+        return format_human(result)
     if command == 'selftest':
         status = result.get('status')
         if status == 'error':
@@ -3212,8 +3215,8 @@ _CLI_COMMANDS = frozenset((
     'history', 'homepage-create', 'hook', 'hook-reconcile', 'ingest', 'ingest-server', 'init', 'jev', 'jev-answer', 'jev-audit',
     'jev-memory', 'jev-review', 'journey', 'learn', 'lint', 'moc', 'mutation-queue', 'note-create', 'note-edit', 'note-read',
     'observation', 'parts', 'preferences', 'project-scope', 'recap', 'receipt', 'receipt-forget', 'receipt-forget-preview',
-    'recover-views', 'rehber', 'scheduled-check', 'selftest', 'session-undo', 'session-writes', 'skill-import', 'skill-sync',
-    'state-compact', 'sync', 'task-create', 'task-update', 'triage', 'workspace'))
+    'recover-views', 'rehber', 'scheduled-check', 'selftest', 'session-undo', 'session-writes', 'sira', 'skill-import', 'skill-sync',
+    'state-compact', 'sync', 'task-create', 'task-update', 'temas', 'triage', 'workspace'))
 # Words people try first, for the suggestion only.
 _MEANT = {'ara': 'context', 'arama': 'context', 'search': 'context', 'bul': 'context', 'esitle': 'sync', 'senkron': 'sync',
           'doktor': 'doctor', 'status': 'doctor', 'guncelle': 'update', 'upgrade': 'update', 'ozet': 'recap', 'ayar': 'preferences',

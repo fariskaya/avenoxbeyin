@@ -31,7 +31,7 @@ class Element {
 const gorevler = {
   durumlar: ['inbox', 'active', 'waiting', 'blocked', 'done', 'cancelled'],
   toplam: 6, kisaltildi: false, eski: 0,
-  acik_sayilari: { toplam: 5, aktif: 1, engellenmis: 1 },
+  acik_sayilari: { toplam: 5, aktif: 1, bekleyen: 0, engellenmis: 1 },
   gorevler: [
     { id: 'a', baslik: 'Aktif', durum: 'active', acik: true },
     { id: 'b', baslik: 'Engelli', durum: 'blocked', acik: true },
@@ -91,10 +91,10 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
   answers['/api/gorevler'] = {
     ...gorevler, toplam: 8, kisaltildi: true, gorevler: [gorevler.gorevler[0]],
-    acik_sayilari: { toplam: 7, aktif: 3, engellenmis: 2 },
+    acik_sayilari: { toplam: 7, aktif: 3, bekleyen: 1, engellenmis: 2 },
   };
   window.hashchange();
   await settle();
   const total = get('kokpit-kartlar').children.find(card => card.children[0].textContent === 'Açık görev');
-  assert.deepEqual(total.children.slice(1).map(node => node.textContent), ['7', '3 aktif · 2 engellenmiş']);
+  assert.deepEqual(total.children.slice(1).map(node => node.textContent), ['7', '3 aktif · 1 bekliyor · 2 engellenmiş']);
 })().catch(error => { console.error(error); process.exit(1); });

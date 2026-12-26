@@ -39,6 +39,8 @@ NOT_COVERED = {
     'hook',  # Read-only prompt context, never persists caller input.
     'parts',  # Read-only listing of the part registry and today's switches.
     'rehber',  # Prints the skill's own text.
+    'sira',  # Read-only list of whose move it is.
+    'temas',  # Writes a time and a direction; the address and the event id are never stored.
     'journey',  # Counts and optional fixed-format publication take no caller-supplied content.
     'recap', 'triage', 'audit', 'preferences', 'companion-compact', 'state-compact', 'skill-import',
     'ingest', 'note-read', 'feedback', 'goal', 'devices', 'context', 'jev-review', 'jev-memory', 'jev',

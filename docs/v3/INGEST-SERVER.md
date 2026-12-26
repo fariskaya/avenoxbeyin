@@ -112,18 +112,29 @@ rakam, `_`, `-` ve `/` dışındaki karakterler düşer.
 (BOM) nota geçmez. Gövde `text`, `title` veya `url` taşıyan geçerli
 bir JSON nesnesiyse alanlarıyla işlenir.
 
+`POST /temas`, `beyin.py temas` ile aynı işi aynı token kuralıyla yapar ([alanlar](MARKDOWN.md#sıra-kimde)).
+Gelen kutusuna yazmaz. Geçerli olayın cevabı, eşleşen görev olsa da olmasa da aynıdır:
+
+```json
+{"status": "ok"}
+```
+
+Eşleşen görev dosyasına yazılamıyorsa bunu yalnız sunucunun kendi ekranı söyler; olayı yeniden göndermek gerekmez.
+
 | Kod | Neden |
 | --- | --- |
+| 200 | Temas olayı alındı |
 | 201 | Kaydedildi |
 | 400 | Bozuk JSON, geçersiz UTF-8, gerekli alan yok veya gövde zamanında gelmedi |
 | 401 | Token yok veya yanlış |
 | 403 | Tokensiz sunucuya tarayıcıdan istek geldi |
 | 404 | Yanlış adres |
+| 409 | Görev o sırada değişti, temas olayını yeniden gönder |
 | 411 | `Content-Length` yok |
 | 413 | Gövde 1 MB'tan (1.048.576 bayt) büyük |
 | 429 | Çok fazla yanlış token |
 | 431 | Başlıklar 64 KB'ı aştı |
-| 500 | Not yazılamadı |
+| 500 | Not ya da temas olayı yazılamadı |
 | 503 | Sunucu dolu, birkaç saniye sonra yeniden dene |
 
 ## Token kuralları

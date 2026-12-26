@@ -1513,7 +1513,7 @@ class WebTaskSummaryTest(unittest.TestCase):
             self.assertTrue(data['kisaltildi'])
             self.assertEqual(data['toplam'], 5)
             self.assertEqual([row['id'] for row in data['gorevler']], ['active'])
-            self.assertEqual(data['acik_sayilari'], {'toplam': 3, 'aktif': 1, 'engellenmis': 1})
+            self.assertEqual(data['acik_sayilari'], {'toplam': 3, 'aktif': 1, 'bekleyen': 0, 'engellenmis': 1})
 
     def test_tasks_of_one_day_follow_the_turkish_alphabet(self):
         words = ['Ada', 'Çilek', 'Demir', 'Işık', 'İzmir', 'Öneri', 'Zeytin']
